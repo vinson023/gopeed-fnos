@@ -34,11 +34,39 @@ import ssl
 import struct
 import sys
 import threading
+import urllib.parse
 
 CHUNK = 65536
 IDLE_TIMEOUT = 600
 HEAD_LIMIT = 65536
-TASK_DELETE_RE = re.compile(r"^/api/v1/tasks/([^/?]+)")
+TASKS_PATH = "/api/v1/tasks"
+
+
+def delete_target_ids(path):
+    """Task ids a `DELETE /api/v1/tasks...` is about to remove (force=true only).
+
+    Both routes are used in practice: `DELETE /api/v1/tasks/<id>?force=true` by
+    scripts and `DELETE /api/v1/tasks?id=<id>&id=<id>&force=true` by the web UI.
+    """
+    if not path or not path.startswith(TASKS_PATH):
+        return []
+    raw, _, query = path.partition("?")
+    qs = urllib.parse.parse_qs(query)
+    if (qs.get("force") or ["false"])[0].lower() != "true":
+        return []
+    ids = []
+    rest = raw[len(TASKS_PATH):].strip("/")
+    if rest:
+        ids = [rest]
+    else:
+        for key in ("id", "ids"):
+            ids.extend(qs.get(key) or [])
+    clean = []
+    for item in ids:
+        tid = urllib.parse.unquote(item).strip()
+        if tid and "/" not in tid and tid not in (".", ".."):
+            clean.append(tid)
+    return clean[:50]
 
 
 def log(*args):
@@ -304,16 +332,15 @@ def partial_targets(task):
         # directory task: the engine RemoveAll() already covers it
         return []
     files = res.get("files") or []
-    if not files:
-        return []
     base = (opts.get("path") or "").rstrip("/")
     if not base or not os.path.isabs(base):
         return []
-    name = opts.get("name") or files[0].get("name") or ""
+    first = files[0] if files else {}
+    name = opts.get("name") or first.get("name") or task.get("name") or ""
     name = str(name).strip()
     if not name or name in (".", "..") or "/" in name:
         return []
-    sub = str(files[0].get("path") or "").strip("/")
+    sub = str(first.get("path") or "").strip("/")
     if sub in ("", "."):
         target = os.path.join(base, name)
     else:
@@ -330,31 +357,63 @@ def partial_targets(task):
     return [real + ".part", real]
 
 
-def handle_task_delete(conn, head, rest, headers, task_id, upstream):
-    meta = None
-    try:
-        meta = fetch_task(upstream, task_id, headers)
-    except Exception as exc:
-        log("delete guard: cannot read task %s (%s)" % (task_id, exc))
+def with_connection_close(head):
+    """Rewrite a client request head so the upstream closes after responding.
 
-    resp = http_oneshot(upstream, head + rest)
+    Without this the engine keeps the keep-alive connection open and our oneshot
+    read blocks until the socket timeout, long after the client gave up.
+    """
+    try:
+        text = head.decode("latin-1")
+    except Exception:
+        return head
+    lines = [ln for ln in text.split("\r\n")
+             if ln and not ln.lower().startswith(("connection:", "proxy-connection:"))]
+    while lines and lines[-1] == "":
+        lines.pop()
+    return ("\r\n".join(lines + ["Connection: close"]) + "\r\n\r\n").encode("latin-1")
+
+
+def handle_task_delete(conn, head, rest, headers, task_ids, upstream):
+    """Collect what the tasks own, forward the DELETE once, then clean up."""
+    if isinstance(task_ids, str):
+        task_ids = [task_ids]
+    metas = []
+    for task_id in task_ids:
+        try:
+            meta = fetch_task(upstream, task_id, headers)
+            if meta:
+                metas.append(meta)
+        except Exception as exc:
+            log("delete guard: cannot read task %s (%s)" % (task_id, exc))
+
+    resp = http_oneshot(upstream, with_connection_close(head) + rest, timeout=10)
+    if not resp:
+        # Gopeed 2.0 sometimes closes the DELETE without writing anything back
+        # (the task is gone, but the client would see EOF and no status line).
+        # Answer 200 ourselves so the web UI reports the delete as successful.
+        body = b'{"code":0,"msg":"","data":null}'
+        resp = (b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+                b"Connection: close\r\n\r\n" + body)
     try:
         conn.sendall(resp)
     except Exception:
         return
 
-    if not meta:
-        return
     removed = []
-    for path in partial_targets(meta):
-        try:
-            if os.path.isfile(path) or os.path.islink(path):
-                os.remove(path)
-                removed.append(path)
-        except Exception as exc:
-            log("delete guard: cannot remove %s (%s)" % (path, exc))
+    for meta in metas:
+        for path in partial_targets(meta):
+            try:
+                if os.path.isfile(path) or os.path.islink(path):
+                    os.remove(path)
+                    removed.append(path)
+            except Exception as exc:
+                log("delete guard: cannot remove %s (%s)" % (path, exc))
     if removed:
-        log("delete guard: task %s -> removed %s" % (task_id, ", ".join(removed)))
+        log("delete guard: %s -> removed %s"
+            % (",".join(t[:8] for t in task_ids), ", ".join(removed)))
 
 
 # ---------------------------------------------------------------- relay engine
@@ -397,13 +456,13 @@ def handle(conn, contexts, fallback, upstream):
         head, surplus = read_http_head(conn)
         if head:
             method, path, headers = parse_head(head)
-            if (method == "DELETE" and headers is not None
-                    and "force=true" in (path or "")):
-                match = TASK_DELETE_RE.match(path)
-                if match:
-                    log("delete guard: intercept %s" % path)
+            if method == "DELETE" and headers is not None:
+                task_ids = delete_target_ids(path)
+                if task_ids:
+                    log("delete guard: intercept %s (%d task(s))"
+                        % (path, len(task_ids)))
                     handle_task_delete(conn, head, surplus, headers,
-                                       match.group(1), upstream)
+                                       task_ids, upstream)
                     return
 
         up = socket.create_connection(upstream, timeout=15)

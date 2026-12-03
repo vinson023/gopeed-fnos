@@ -21,7 +21,7 @@ DIST = os.environ.get("GOPEED_DIST_DIR") or (
     if os.path.isdir(os.path.join(HERE, "dist"))
     else os.path.abspath(os.path.join(HERE, "..", "dist"))
 )
-VERSION = "1.9.3"
+VERSION = "2.0.0"
 # fnOS 在安装那一刻把入口地址写进桌面图标，${wizard_port} 不会被替换，
 # 所以端口只能是构建期常量。换端口：python build.py --port 38123
 DEFAULT_PORT = "38099"

@@ -4,7 +4,7 @@
 原生应用包（`.fpk`）。纯 Native：不依赖 Docker / Node，二进制静态链接，安装后直接在
 应用中心点图标使用。
 
-- 内置 Gopeed `1.9.3`（`cmd/web`，`-tags nosqlite,web`，内嵌 Flutter Web UI）
+- 内置 Gopeed `2.0.0`（`cmd/web`，内嵌 Flutter Web UI），新增 FTP / HLS 协议
 - 支持 x86_64 与 ARM64（两个独立安装包，飞牛会校验架构）
 - 同一端口同时支持 **http 与 https**（内网 http 桌面、外网 https 桌面都能打开）
 - 向导可设：登录账号密码、运行身份、默认下载目录、BT / ED2K 监听端口
@@ -43,12 +43,12 @@
 # 1. 取上游 headless 二进制（官方 release）
 #    https://github.com/GopeedLab/gopeed/releases
 #    解压到：dist/<goarch>/gopeed-web-v<version>-linux-<goarch>/gopeed
-#    目录名默认 1.9.3，改版本时同步改 build.py 的 VERSION
+#    目录名默认 2.0.0，改版本时同步改 build.py 的 VERSION
 mkdir -p dist
 # amd64:
-#   dist/amd64/gopeed-web-v1.9.3-linux-amd64/gopeed
+#   dist/amd64/gopeed-web-v2.0.0-linux-amd64/gopeed
 # arm64:
-#   dist/arm64/gopeed-web-v1.9.3-linux-arm64/gopeed
+#   dist/arm64/gopeed-web-v2.0.0-linux-arm64/gopeed
 
 # 2. 生成两个架构的应用目录
 python build.py                  # build/gopeed-x86, build/gopeed-arm
@@ -109,7 +109,7 @@ fnpack build --directory build/gopeed-arm
    引擎就绪后再调 `gopeed-sync.py`（GET/PUT `/api/v1/config`）写入下载目录、BT、ED2K 端口。
 6. **不设 `white-download-dirs`**：白名单用 `filepath.Match` 匹配完整路径，通配符不跨 `/`，
    设了容易导致下载到子目录时报错；边界由运行身份 + 文件系统权限控制。
-7. **删除任务兜底清理 `.part`**：上游 1.9.3 的 `doDelete()` 对单文件任务只删最终名，
+7. **删除任务兜底清理 `.part`**：上游 `doDelete()` 对单文件任务只删最终名，
    而 BT 未完成数据写在 `<name>.part`，任务删了分片还在。隧道在转发
    `DELETE /api/v1/tasks/<id>?force=true` 时先读任务 meta，删除成功后再补删 `.part`
    （严格校验路径在该任务下载目录内）；`force=false` 一律不动。
@@ -138,7 +138,7 @@ fnpack build --directory build/gopeed-arm
 | `os_min_version` | 1.1.3100（与同类原生包一致，未在更低版本验证） |
 | fnpack | 1.2.4 |
 | appcenter-cli | 1.0.2 |
-| Gopeed | 1.9.3（`cmd/web`，`-tags nosqlite,web`） |
+| Gopeed | 2.0.0（`cmd/web`，内嵌 Flutter Web UI） |
 
 ARM64 包已通过架构校验与 `qemu-aarch64` 下的启动验证，但未在真实 ARM 设备上长期运行。
 

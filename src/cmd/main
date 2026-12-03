@@ -28,6 +28,9 @@ DOWNLOAD_DIR=""
 BT_PORT="51413"
 ED2K_PORT="4662"          # eMule 默认 TCP
 ED2K_UDP_PORT="4672"      # eMule 默认 UDP
+# Upstream default; the seed must carry a complete protocolConfig.http object or
+# the Flutter UI cannot parse the config and shows 0 for every field.
+DEFAULT_UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"
 AUTO_START="true"
 
 # resolve target identity: NAS user (can access user data) or package user
@@ -290,16 +293,31 @@ run_user_home() {
 
 start_engine() {
     local bind="$1" port="$2" dl="$3"
-    local -a run=( "$BIN" -A "$bind" -P "$port" -d "$VAR_DIR/storage" -c "$VAR_DIR/config.json" )
+    local seed="$VAR_DIR/config.json"
+    local dlcfg
+    dlcfg="{\"downloadDir\":\"${dl}\",\"autoStartTasks\":${AUTO_START},\"protocolConfig\":{\"http\":{\"userAgent\":\"${DEFAULT_UA}\",\"connections\":16,\"useServerCtime\":false},\"bt\":{\"listenPort\":${BT_PORT}},\"ed2k\":{\"listenPort\":${ED2K_PORT},\"udpPort\":${ED2K_UDP_PORT}}}}"
+
+    # Gopeed 2.0 removed GOPEED_DOWNLOAD_CONFIG; `-c <file>` with downloadConfig is
+    # still honoured, but only while the storage is being created. Seed only on a
+    # fresh storage, otherwise drop the file so it can never override the values
+    # the user changed in the web UI.
+    if [ -z "$(ls -A "$VAR_DIR/storage" 2>/dev/null)" ]; then
+        printf '{"downloadConfig": %s}\n' "$dlcfg" > "$seed" 2>/dev/null && chmod 600 "$seed" 2>/dev/null
+        if [ "$(id -u)" -eq 0 ] && [ "${RUN_UID:-0}" -ne 0 ]; then
+            chown "${RUN_UID}:${RUN_GID}" "$seed" 2>/dev/null || true
+        fi
+        log "seeding initial config (storage is empty)"
+    else
+        rm -f "$seed"
+    fi
+
+    local -a run=( "$BIN" -A "$bind" -P "$port" -d "$VAR_DIR/storage" -c "$seed" )
     if [ -n "$WEB_PASS" ]; then
         run+=( -u "$WEB_USER" -p "$WEB_PASS" )
     fi
-    local dlcfg
-    dlcfg="{\"downloadDir\":\"${dl}\",\"autoStartTasks\":${AUTO_START},\"protocolConfig\":{\"bt\":{\"listenPort\":${BT_PORT}},\"ed2k\":{\"listenPort\":${ED2K_PORT},\"udpPort\":${ED2K_UDP_PORT}}}}"
 
     (
         cd "$APP_DIR" || exit 1
-        export GOPEED_DOWNLOAD_CONFIG="$dlcfg"
         export GOPEED_TEMP_DIR="$VAR_DIR/tmp"
         # HOME decides Gopeed's fallback download dir; without it the engine
         # would use the invoking user's HOME (root -> /root/Downloads)
@@ -342,9 +360,13 @@ sync_config() {
     [ -n "$dl" ] || return 0
     local out rc n=0
     while [ "$n" -lt 3 ]; do
-        out="$("$py" "${APP_DIR}/bin/gopeed-sync.py" --port "$INTERNAL_PORT" --dir "$dl" \
-            --bt-port "$BT_PORT" --ed2k-tcp "$ED2K_PORT" --ed2k-udp "$ED2K_UDP_PORT" \
-            --user "$WEB_USER" --pass "$WEB_PASS" 2>&1)"
+        local -a sargs=(--port "$INTERNAL_PORT" --dir "$dl"
+                        --bt-port "$BT_PORT" --ed2k-tcp "$ED2K_PORT" --ed2k-udp "$ED2K_UDP_PORT"
+                        --max-running 5)
+        if [ -n "$WEB_PASS" ]; then
+            sargs+=(--user "$WEB_USER" --pass "$WEB_PASS")
+        fi
+        out="$("$py" "${APP_DIR}/bin/gopeed-sync.py" "${sargs[@]}" 2>&1)"
         rc=$?
         [ "$rc" -eq 0 ] && break
         n=$((n + 1))
