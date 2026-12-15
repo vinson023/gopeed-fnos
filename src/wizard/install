@@ -4,7 +4,7 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "Gopeed 是一款开源的现代下载器，内核用 Go 编写，界面用 Flutter 编写。这个飞牛版本内置了官方 headless 引擎和完整 Web UI，装完打开桌面图标就能添加任务。<br><br>支持的协议：<b>HTTP / HTTPS / FTP / BitTorrent / 磁力链接 / Metalink</b>。<br><br>下载的文件写入<b>飞牛共享目录</b>，在「文件管理」里能直接改名、移动、删除；想下到别的位置，可以装完后在「应用设置 → 授权目录」里授权，再到 Gopeed 界面里选择该目录。<br><br>本包同时提供 <b>x86 与 ARM</b> 两个架构版本，请安装与设备架构匹配的那一个。"
+                "helpText": "Gopeed 是一款开源的现代下载器，内核用 Go 编写，界面用 Flutter 编写。这个飞牛版本内置了官方 headless 引擎和完整 Web UI，装完打开桌面图标就能添加任务。<br><br>支持的协议：<b>HTTP / HTTPS / FTP / BitTorrent / 磁力链接 / Metalink</b>。<br><br>应用以专用用户 <code>gopeed</code> 运行。默认把文件下载到系统为本应用创建的<b>共享目录</b>（文件管理里的 gopeed/downloads），在里面可以直接改名、移动、删除。想下到别的位置，装完后在「应用设置 → 授权目录」里授权该目录，再到 Gopeed 界面里把下载目录改为它。<br><br>本包同时提供 <b>x86 与 ARM</b> 两个架构版本，请安装与设备架构匹配的那一个。"
             }
         ]
     },
@@ -13,7 +13,7 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "<b>访问端口固定为 __PORT__</b>：安装完成后，桌面图标指向 <code>http://飞牛地址:__PORT__</code>，不提供端口修改（飞牛在安装时就把地址写进桌面图标，改端口会导致图标打不开）。如果该端口已被其他程序占用，可以先释放它，或用 <code>python build.py --port 其他端口</code> 重新出一个包。<br><br><b>内网与外网都支持</b>：应用内置 HTTP/HTTPS 自适应入口，用内网 <code>http://IP:5666</code> 打开桌面时走 http，用域名走 <code>https</code> 打开桌面时自动用飞牛已有的证书做 TLS（复用 fnOS 证书，不会有证书告警）。<b>外网使用需要在路由器上把 __PORT__（TCP）也映射到这台飞牛</b>，否则外网打开会是空白页。<br><br>Gopeed 的端口<b>不经过飞牛登录态校验</b>，所以下面默认开启 Web 登录保护。"
+                "helpText": "<b>访问端口固定为 __PORT__</b>：安装完成后，桌面图标指向 <code>http://飞牛地址:__PORT__</code>，不提供端口修改（飞牛在安装时就把地址写进桌面图标，改端口会导致图标打不开）。如果该端口已被其他程序占用，请先释放该端口。<br><br><b>内网与外网都支持</b>：应用内置 HTTP/HTTPS 自适应入口，用内网 <code>http://IP:__PORT__</code> 打开桌面时走 http，用域名走 <code>https</code> 打开桌面时自动用飞牛已有的证书做 TLS（复用 fnOS 证书，不会有证书告警）。<b>外网使用需要在路由器上把 __PORT__（TCP）也映射到这台飞牛</b>，否则外网打开会是空白页。<br><br>Gopeed 的端口<b>不经过飞牛登录态校验</b>，所以下面默认开启 Web 登录保护。"
             },
             {
                 "type": "text",
@@ -37,10 +37,14 @@
                 "field": "wizard_web_pass",
                 "label": "登录密码",
                 "initValue": "gopeed",
-                "description": "登录密码，默认 gopeed，<b>建议改成自己的</b>。留空可以关闭登录保护（仅建议在完全可信的内网使用）。",
+                "description": "登录密码，默认 gopeed，<b>建议改成自己的</b>。Gopeed 端口不经过飞牛登录态校验，必须设置密码才能开启登录保护。",
                 "rules": [
                     {
-                        "pattern": "^$|^[A-Za-z0-9_.@#!-]{1,64}$",
+                        "required": true,
+                        "message": "请填写登录密码"
+                    },
+                    {
+                        "pattern": "^[A-Za-z0-9_.@#!-]{1,64}$",
                         "message": "只能用字母、数字和 _ . @ # ! -"
                     }
                 ]
@@ -52,27 +56,10 @@
         "items": [
             {
                 "type": "text",
-                "field": "wizard_run_user",
-                "label": "运行身份（飞牛用户）",
-                "initValue": "admin",
-                "description": "Gopeed 以哪个飞牛用户身份运行。<b>下载出来的文件属主就是这个用户</b>，它也决定了 Gopeed 能写入哪些目录。默认 admin；如果想让下载独立归档，可以先在飞牛里建一个专用账号（如 <code>downloads</code>），再把用户名填在这里。填写不存在的用户时会回退到应用专用用户（此时只能写共享目录）。",
-                "rules": [
-                    {
-                        "required": true,
-                        "message": "请填写用户名"
-                    },
-                    {
-                        "pattern": "^[A-Za-z0-9_.-]{1,32}$",
-                        "message": "只能包含字母、数字、_ . -"
-                    }
-                ]
-            },
-            {
-                "type": "text",
                 "field": "wizard_download_dir",
                 "label": "默认下载目录（留空＝共享目录）",
                 "initValue": "",
-                "description": "留空则使用系统为本应用创建的共享目录（安装后在「文件管理」里的 gopeed/downloads）。填写绝对路径可指定其他目录，例如 /vol1/1000/Downloads，安装时会自动为该目录授权。此值只在首次安装时作为初始下载目录，之后请在 Gopeed 界面里调整。",
+                "description": "建议留空：使用系统为本应用创建的共享目录（安装后在「文件管理」里的 gopeed/downloads），应用可直接写入。<br>如果填写其他绝对路径，请先在安装完成后到「应用设置 → 授权目录」里授权该目录，再到「应用设置」里填这里（或直接在 Gopeed 界面设置下载目录）；未授权的目录应用用户无法写入。",
                 "rules": [
                     {
                         "pattern": "^$|^/[A-Za-z0-9._/-]+$",

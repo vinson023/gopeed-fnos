@@ -1,7 +1,8 @@
 {
     "defaults": {
-        "run-as": "root"
+        "run-as": "package"
     },
     "username": "gopeed",
-    "groupname": "gopeed"
+    "groupname": "gopeed",
+    "join-groups": ["www-data"]
 }

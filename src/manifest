@@ -1,5 +1,5 @@
 appname               = gopeed
-version               = 2.0.0-1
+version               = 2.0.0-2
 display_name          = Gopeed
 desc                  = Gopeed 是一款现代下载器（Go + Flutter 构建），支持 HTTP/HTTPS、BitTorrent、磁力链接与 Metalink。<br>内置完整 Web 界面，装完打开桌面图标即可添加任务、查看速度与做种，无需另外部署后端。
 source                = thirdparty
@@ -22,4 +22,4 @@ ctl_stop              = true
 
 disable_authorization_path = false
 
-changelog             = 2.0.0-1 升级到上游 Gopeed 2.0.0（新增 FTP/HLS 协议、Tracker 订阅重构、登录改为 Cookie 会话）；适配 2.0 的鉴权变化（同步脚本自动兼容 Cookie 与旧版 token）；下载目录/BT/ED2K 端口改为通过 -c 种子写入（2.0 移除了 GOPEED_DOWNLOAD_CONFIG）；删除任务时批量删除也会清理遗留的 .part 分片。：内置 Gopeed 2.0.0（cmd/web，内嵌 Flutter Web UI）；HTTP/HTTPS 同端口自适应，IPv4/IPv6 双栈；向导可设账号密码、运行身份、下载目录、BT/ED2K 端口。
+changelog             = 2.0.0-2 改为以专用应用用户运行（无需管理员权限），默认下载到共享目录 gopeed/downloads，其他目录可在应用设置中授权后使用；内置 Gopeed 2.0.0，支持 HTTP/HTTPS/FTP/BitTorrent/磁力/ED2K/Metalink，同一端口自适应 http/https。
