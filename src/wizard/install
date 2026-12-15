@@ -4,7 +4,7 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "Gopeed 是一款开源的现代下载器，内核用 Go 编写，界面用 Flutter 编写。这个飞牛版本内置了官方 headless 引擎和完整 Web UI，装完打开桌面图标就能添加任务。<br><br>支持的协议：<b>HTTP / HTTPS / FTP / BitTorrent / 磁力链接 / Metalink</b>。<br><br>应用以专用用户 <code>gopeed</code> 运行。默认把文件下载到系统为本应用创建的<b>共享目录</b>（文件管理里的 gopeed/downloads），在里面可以直接改名、移动、删除。想下到别的位置，装完后在「应用设置 → 授权目录」里授权该目录，再到 Gopeed 界面里把下载目录改为它。<br><br>本包同时提供 <b>x86 与 ARM</b> 两个架构版本，请安装与设备架构匹配的那一个。"
+                "helpText": "Gopeed 是一款开源的现代下载器，内核用 Go 编写，界面用 Flutter 编写。这个飞牛版本内置了官方 headless 引擎和完整 Web UI，装完打开桌面图标就能添加任务。<br><br>支持的协议：<b>HTTP / HTTPS / FTP / BitTorrent / 磁力链接 / Metalink</b>。<br><br>应用以专用用户 <code>gopeed</code> 运行。默认把文件下载到系统为本应用创建的<b>共享目录</b>（文件管理里的 gopeed/downloads），在里面可以直接改名、移动、删除。想下到别的位置，装完后在「系统设置 → 应用设置 → Gopeed → 可访问文件」里添加并授权该目录，再到 Gopeed 界面里把下载目录改为它。<br><br>本包同时提供 <b>x86 与 ARM</b> 两个架构版本，请安装与设备架构匹配的那一个。"
             }
         ]
     },
@@ -59,11 +59,11 @@
                 "field": "wizard_download_dir",
                 "label": "默认下载目录（留空＝共享目录）",
                 "initValue": "",
-                "description": "建议留空：使用系统为本应用创建的共享目录（安装后在「文件管理」里的 gopeed/downloads），应用可直接写入。<br>如果填写其他绝对路径，请先在安装完成后到「应用设置 → 授权目录」里授权该目录，再到「应用设置」里填这里（或直接在 Gopeed 界面设置下载目录）；未授权的目录应用用户无法写入。",
+                "description": "建议留空：使用系统为本应用创建的共享目录（安装后在「文件管理」里的 gopeed/downloads），应用可直接写入。<br>如果填写其他绝对路径（支持中文、空格和 @），请先在安装完成后到「系统设置 → 应用设置 → Gopeed → 可访问文件」里添加并授权该目录，再到「运行设置 → 编辑」里填这里（或直接在 Gopeed 界面设置下载目录）；未授权的目录应用用户无法写入。",
                 "rules": [
                     {
-                        "pattern": "^$|^/[A-Za-z0-9._/-]+$",
-                        "message": "必须是绝对路径，或留空"
+                        "pattern": "^$|^/.+$",
+                        "message": "必须是绝对路径（以 / 开头），或留空"
                     }
                 ]
             },

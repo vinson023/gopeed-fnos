@@ -47,7 +47,8 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
   **私钥不要提交到仓库或放进 `.fpk` 包。**
 - 证书来自飞牛开发者中心（`CN=fnOS Development: dev_c9b8a7df2b`, `O=fnOS`, `OU=P1`,
   Issuer `fnOS App Center CA`，有效期 2026-12-15 ~ 2027-12-15）。
-  2.0.0-2 起为正式开发者证书签名包；2.0.0-1 及更早是自签名（只能手动安装并提示签名风险）。
+  2.0.0-2 起为正式开发者证书签名包（2.0.0-3 为当前版本）；2.0.0-1 及更早是自签名
+  （只能手动安装并提示签名风险）。
 - 端口会同时写入三处，`build.py` 自动替换：`manifest.service_port`、
   `app/ui/config` 的 `port`、`cmd/main` 的 `DEFAULT_PORT`。
 
@@ -69,9 +70,16 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
    现在脚本、引擎、隧道全部以包用户运行，下载文件属主 = `gopeed`。
    - 默认下载目录 = `config/resource` 声明的 data-share `gopeed/downloads`，
      系统会自动给应用运行用户授予 ACL（实测可直接写入）。
-   - 想下到其他目录：用户在「应用设置 → 授权目录」中授权（系统写 ACL），
-     再把绝对路径填为默认下载目录，或在 Gopeed 界面里选。未授权目录不可写，
-     `start_app` 会把明确提示写入 `TRIM_TEMP_LOGFILE` 并以非零退出。
+   - 想下到其他目录：用户在「系统设置 → 应用设置 → Gopeed → 可访问文件」中添加并授权
+     （系统授予应用用户访问权限；界面会显示为「存储空间 1/admin 的文件/...」），
+     再到「运行设置 → 编辑」把默认下载目录填成该目录绝对路径，或在 Gopeed 界面里选。
+     路径校验放宽为任意以 `/` 开头的绝对路径（支持中文、空格、`@` 等），
+     `write_conf` 对配置值做双引号 shell 转义；未授权目录不可写时，
+     `config_callback` 会在写配置/停应用**之前**校验并拒绝保存（旧配置与运行中的应用不受影响），
+     启动时的 `start_app` 也会把明确提示写入 `TRIM_TEMP_LOGFILE` 并以非零退出。
+   - `wizard_download_dir` 留空 = **保持当前设置**（不是重置）；只有全新安装留空才等于共享目录。
+     从自定义目录改回共享目录，需填写共享目录绝对路径（例如 `/vol1/@appshare/gopeed/downloads`，
+     可在「可访问文件」列表第一行看到）。
    - 不再需要 `setpriv/runuser/setfacl/psql`；旧的 `RUN_USER`（NAS 登录用户）概念已移除。
 4. **配置种子走 `-c` 文件**：Gopeed 2.0 移除了 `GOPEED_DOWNLOAD_CONFIG` 环境变量，
    但 `-c <file>` 里的 `downloadConfig` 仍然有效，且依旧只在存储首次初始化时生效。
@@ -131,12 +139,32 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
 | 项 | 值 |
 |---|---|
 | 验证系统 | fnOS 1.2.1202（x86_64，192.0.2.10） |
-| 应用包版本 | 2.0.0-2（2.0.0-1 为自签名旧版） |
+| 应用包版本 | 2.0.0-3（2.0.0-2 为首个正式证书版；2.0.0-1 为自签名旧版） |
 | 签名 | 正式开发者证书 `dev_c9b8a7df2b`（fnOS App Center CA），fnpack 1.3.4 签名 |
 | `os_min_version` | 1.1.3100（与同类原生包一致，未在更低版本验证） |
 | fnpack | 1.3.4（Windows 版本地打包） |
 | appcenter-cli | 1.0.3 |
 | Gopeed | 2.0.0（`cmd/web`，内嵌 Flutter Web UI） |
+
+### 2.0.0-3 在 1.2.1202 上的实测（最终提交版）
+
+- 包：`gopeed-2.0.0-3-x86.fpk` sha256 `710e9ed6ffc3ff428f4784c5d5fb9c4dc3b411428cefc3474df1231728d97b76`；
+  `gopeed-2.0.0-3-arm.fpk` sha256 `c7ea3afb4819a9c9dd670e2c483a8e742ec353cdac97acabdddb89da4a0ddb63`；
+  正式证书签名（`META-INF/checksums.json` 19 项全匹配）。
+- 修复并实测：
+  - 路径校验支持中文、空格、`@`：`/vol1/1000/下载 测试` 通过前端校验；
+    `wizard_download_dir` 原正则不允许 `@`，导致无法改回共享目录。
+  - 配置保存前先校验可写性：填写未授权目录 `/vol1/1000/gopeed-dl-test` 保存时，
+    `config_callback` 报错拒绝、配置保持原共享目录、应用继续运行（HTTP 200）；
+    修复前会先停应用导致「配置指向不可写目录 + 应用停摆」。
+  - 恢复路径实测：旧配置指向已取消授权的目录导致启动失败（exit 1），
+    在「运行设置 → 编辑」填入 `/vol1/@appshare/gopeed/downloads` 保存后配置更新、引擎启动、HTTP 200。
+  - `write_conf` 双引号/`$`/反引号/反斜杠转义 round-trip 通过。
+- App Center Web UI 安装最终包通过（接受本地签名风险提示后正常安装）；
+  系统设置 → 应用设置 → Gopeed 的「运行设置」显示并编辑自定义配置、
+  「可访问文件」添加/移除授权目录（添加后应用用户对该目录可写，`touch` 验证）。
+- 说明：`appcenter-cli list` 在配置回调重启后有时仍显示旧状态，UI 的停用/启用一次即刷新；
+  实际进程与 38099/38100 监听、HTTP 200 正常。
 
 ### 2.0.0-2 在 1.2.1202 上的实测
 
