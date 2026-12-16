@@ -12,7 +12,28 @@ TMP_DIR="${TRIM_PKGTMP:-${APP_DIR}/../tmp}"
 HOME_DIR="${TRIM_PKGHOME:-}"
 APP_USER="${TRIM_USERNAME:-$(id -un 2>/dev/null || echo "${APPNAME}")}"
 
-BIN="${APP_DIR}/bin/gopeed"
+# 2.0.0-4 起 x86_64 与 ARM64 合并为单个安装包（manifest platform=all）：
+# app/bin/gopeed-x86 与 app/bin/gopeed-arm 同时随包分发，启动时按设备架构选择；
+# 单架构包（platform=x86/arm）仍使用 app/bin/gopeed。
+HOST_ARCH="$(uname -m 2>/dev/null || echo unknown)"
+case "$HOST_ARCH" in
+    x86_64|amd64)   PKG_ARCH="x86" ;;
+    aarch64|arm64)  PKG_ARCH="arm" ;;
+    *)              PKG_ARCH="" ;;
+esac
+
+pick_bin() {
+    if [ -n "$PKG_ARCH" ] && [ -f "${APP_DIR}/bin/gopeed-${PKG_ARCH}" ]; then
+        printf '%s' "${APP_DIR}/bin/gopeed-${PKG_ARCH}"
+    elif [ -f "${APP_DIR}/bin/gopeed" ]; then
+        printf '%s' "${APP_DIR}/bin/gopeed"
+    elif [ -n "$PKG_ARCH" ]; then
+        printf '%s' "${APP_DIR}/bin/gopeed-${PKG_ARCH}"
+    else
+        printf '%s' "${APP_DIR}/bin/gopeed"
+    fi
+}
+BIN="$(pick_bin)"
 CONF="${ETC_DIR}/gopeed.conf"
 LOG="${VAR_DIR}/gopeed.log"
 PID_FILE="${VAR_DIR}/gopeed.pid"
@@ -325,7 +346,14 @@ start_app() {
         log "already running"
         return 0
     fi
-    [ -x "$BIN" ] || fail "Gopeed 主程序缺失或不可执行：${BIN}"
+    if [ ! -f "$BIN" ]; then
+        if [ -z "$PKG_ARCH" ]; then
+            fail "当前设备架构 ${HOST_ARCH} 不受支持：本应用仅支持 x86_64 与 ARM64 设备。"
+        fi
+        fail "安装包不包含当前架构（${HOST_ARCH}）的 Gopeed 主程序：${BIN}。请安装与本机架构匹配的安装包。"
+    fi
+    [ -x "$BIN" ] || chmod 755 "$BIN" 2>/dev/null || true
+    [ -x "$BIN" ] || fail "Gopeed 主程序不可执行：${BIN}"
 
     [ -n "$WEB_PORT" ] || WEB_PORT="$DEFAULT_PORT"
     INTERNAL_PORT=$((WEB_PORT + 1))
@@ -361,7 +389,7 @@ start_app() {
         log "python3 not found: https support disabled, binding ${WEB_PORT} directly"
     fi
 
-    log "starting: port=${WEB_PORT} bind=${bind} internal=${INTERNAL_PORT} downloads=${dl} run_user=${APP_USER}($(id -u):$(id -g)) bt=${BT_PORT} ed2k=${ED2K_PORT}/${ED2K_UDP_PORT}"
+    log "starting: arch=${HOST_ARCH} bin=$(basename "$BIN") port=${WEB_PORT} bind=${bind} internal=${INTERNAL_PORT} downloads=${dl} run_user=${APP_USER}($(id -u):$(id -g)) bt=${BT_PORT} ed2k=${ED2K_PORT}/${ED2K_UDP_PORT}"
 
     if [ -f "$TUNNEL_READY" ]; then
         start_engine "$bind" "$INTERNAL_PORT" "$dl"
@@ -501,7 +529,9 @@ case "${1:-status}" in
         [ -z "$DOWNLOAD_DIR" ] && DOWNLOAD_DIR="$(share_root)"
         write_conf
         ensure_dirs
-        [ -x "$BIN" ] || chmod 755 "$BIN" 2>/dev/null || true
+        for b in "$APP_DIR"/bin/gopeed "$APP_DIR"/bin/gopeed-x86 "$APP_DIR"/bin/gopeed-arm; do
+            [ -f "$b" ] && chmod 755 "$b" 2>/dev/null
+        done
         exit 0
         ;;
     config_callback)

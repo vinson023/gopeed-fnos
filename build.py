@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Build the two fnOS application directories (x86 / arm) for Gopeed.
+"""Build the fnOS application directories for Gopeed.
 
-The canonical package source lives in ./src; every arch gets a copy with the
-matching upstream binary dropped into app/bin/gopeed and manifest.platform
-set accordingly. `fnpack build` is then run on a fnOS machine (fnpack is not
-needed here) to produce the .fpk files.
+The canonical package source lives in ./src; every target gets a copy with the
+matching upstream binary dropped into app/bin:
+  * gopeed-x86 : platform=x86, app/bin/gopeed       = linux amd64
+  * gopeed-arm : platform=arm, app/bin/gopeed       = linux arm64
+  * gopeed-all : platform=all, app/bin/gopeed-x86   = linux amd64
+                              app/bin/gopeed-arm   = linux arm64
+                 (one package for both architectures; cmd/main picks the
+                  binary at runtime from `uname -m`)
+
+`fnpack build --directory build/gopeed-<target>` then produces the signed .fpk.
 """
 import os
 import shutil
@@ -26,10 +32,11 @@ VERSION = "2.0.0"
 # 所以端口只能是构建期常量。换端口：python build.py --port 38123
 DEFAULT_PORT = "38099"
 
-# fnOS manifest platform value -> (goarch used by upstream release assets)
-ARCHES = {
-    "x86": "amd64",
-    "arm": "arm64",
+# target -> (manifest platform, [(goarch used by upstream release assets, file name under app/bin)])
+TARGETS = {
+    "x86": ("x86", [("amd64", "gopeed")]),
+    "arm": ("arm", [("arm64", "gopeed")]),
+    "all": ("all", [("amd64", "gopeed-x86"), ("arm64", "gopeed-arm")]),
 }
 
 
@@ -40,8 +47,8 @@ def binary_for(goarch):
     return path
 
 
-def build_one(platform, goarch, port):
-    dst = os.path.join(OUT, f"gopeed-{platform}")
+def build_one(target, platform, binaries, port):
+    dst = os.path.join(OUT, f"gopeed-{target}")
     if os.path.isdir(dst):
         shutil.rmtree(dst)
     shutil.copytree(SRC, dst)
@@ -74,9 +81,10 @@ def build_one(platform, goarch, port):
     with open(ui, "w", encoding="utf-8", newline="\n") as f:
         f.write(uitext.replace("__PORT__", port))
 
-    target = os.path.join(dst, "app", "bin", "gopeed")
-    shutil.copyfile(binary_for(goarch), target)
-    os.chmod(target, os.stat(target).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    for goarch, name in binaries:
+        target = os.path.join(dst, "app", "bin", name)
+        shutil.copyfile(binary_for(goarch), target)
+        os.chmod(target, os.stat(target).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     for name in ("gopeed-tunnel.py", "gopeed-sync.py"):
         helper = os.path.join(dst, "app", "bin", name)
@@ -98,15 +106,28 @@ def build_one(platform, goarch, port):
 
 def main():
     port = DEFAULT_PORT
+    only = None
     args = sys.argv[1:]
-    if len(args) >= 2 and args[0] == "--port":
-        port = args[1]
-        if not port.isdigit() or not (1024 <= int(port) <= 65535):
-            sys.exit("--port must be 1024-65535")
+    i = 0
+    while i < len(args):
+        if args[i] == "--port" and i + 1 < len(args):
+            port = args[i + 1]
+            if not port.isdigit() or not (1024 <= int(port) <= 65535):
+                sys.exit("--port must be 1024-65535")
+            i += 2
+        elif args[i] == "--only" and i + 1 < len(args):
+            only = args[i + 1]
+            if only not in TARGETS:
+                sys.exit(f"--only must be one of: {', '.join(TARGETS)}")
+            i += 2
+        else:
+            sys.exit("usage: build.py [--port 38099] [--only x86|arm|all]")
     os.makedirs(OUT, exist_ok=True)
     print(f"building gopeed {VERSION} (web port {port})")
-    for platform, goarch in ARCHES.items():
-        build_one(platform, goarch, port)
+    for target, (platform, binaries) in TARGETS.items():
+        if only and target != only:
+            continue
+        build_one(target, platform, binaries, port)
     print("done")
 
 

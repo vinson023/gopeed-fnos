@@ -7,13 +7,15 @@
 
 ```
 fpk/
-├── build.py            生成 build/gopeed-x86 与 build/gopeed-arm（注入对应架构二进制）
+├── build.py            生成 build/gopeed-all（默认推荐：platform=all 双架构合一）以及
+│                       build/gopeed-x86 / build/gopeed-arm（单架构小包）
 ├── src/                应用包源码（构建时的唯一真源）
 │   ├── manifest        platform=__PLATFORM__，由 build.py 替换
 │   ├── ICON.PNG       64x64
 │   ├── ICON_256.PNG   256x256
 │   ├── LICENSE        Gopeed 的 GPL-3.0（随包分发必须附带）
-│   ├── app/bin/       构建时写入 gopeed 二进制；gopeed-tunnel.py 是 HTTP/HTTPS 自适应隧道
+│   ├── app/bin/       构建时写入主程序（单架构包为 gopeed；all 包为 gopeed-x86 + gopeed-arm）；
+│   │                  gopeed-tunnel.py 是 HTTP/HTTPS 自适应隧道
 │   ├── app/ui/config  桌面入口（端口为构建期常量，默认 38099；protocol="" 自适应 http/https）
 │   ├── app/ui/images/ 入口图标 icon_64 / icon_256
 │   ├── cmd/main       生命周期总控（start/stop/status/install/config/uninstall）
@@ -21,7 +23,7 @@ fpk/
 │   ├── config/privilege  run-as=package（应用用户 gopeed），join-groups=["www-data"]（读飞牛 TLS 证书）
 │   ├── config/resource   data-share: gopeed/downloads
 │   └── wizard/{install,config,uninstall}
-├── build/              构建产物（每个架构一份应用目录）
+├── build/              构建产物（gopeed-all / gopeed-x86 / gopeed-arm）
 └── scratch/            实验用最小包（验证权限模型，可删）
 ```
 
@@ -31,13 +33,15 @@ fpk/
 # 1. 上游二进制放到 ../dist/<goarch>/gopeed-web-v<VERSION>-linux-<goarch>/gopeed
 #    amd64 -> dist/amd64/...   arm64 -> dist/arm64/...
 # 2. 生成应用目录（默认 Web 端口 38099，可指定）
-python build.py                 # build/gopeed-x86, build/gopeed-arm
+python build.py                 # 生成 build/gopeed-x86、gopeed-arm、gopeed-all
+python build.py --only all      # 只生成双架构合一的 build/gopeed-all（上架用）
 python build.py --port 38123    # 换端口
 
 # 3. 用 fnpack 1.3.4 签名打包（Windows 版可直接在开发机运行）
 FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
 "$FN" cert status
-"$FN" build --directory build/gopeed-x86   # 当前目录得到 gopeed.fpk（含 META-INF 签名）
+"$FN" build --directory build/gopeed-all    # 当前目录得到 gopeed.fpk（含 META-INF 签名）
+"$FN" build --directory build/gopeed-x86    # 可选：单架构小包
 "$FN" build --directory build/gopeed-arm
 ```
 
@@ -47,7 +51,7 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
   **私钥不要提交到仓库或放进 `.fpk` 包。**
 - 证书来自飞牛开发者中心（`CN=fnOS Development: dev_c9b8a7df2b`, `O=fnOS`, `OU=P1`,
   Issuer `fnOS App Center CA`，有效期 2026-12-15 ~ 2027-12-15）。
-  2.0.0-2 起为正式开发者证书签名包（2.0.0-3 为当前版本）；2.0.0-1 及更早是自签名
+  2.0.0-2 起为正式开发者证书签名包（2.0.0-4 为当前版本）；2.0.0-1 及更早是自签名
   （只能手动安装并提示签名风险）。
 - 端口会同时写入三处，`build.py` 自动替换：`manifest.service_port`、
   `app/ui/config` 的 `port`、`cmd/main` 的 `DEFAULT_PORT`。
@@ -123,13 +127,22 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
     （卸载选「不保留，全部清空」后重装）写到 `TRIM_TEMP_LOGFILE`。
 11. **登录保护必填**：端口不经过飞牛登录态校验，安装向导要求必须填写登录密码
     （默认 `gopeed`，建议修改）；不再允许留空关闭鉴权。
+12. **双架构合一（`platform=all`）**：最新官方文档 FAQ「platform 填 x86、arm 还是 all？」
+    明确 `all` = 同时支持 x86_64 和 aarch64，原生应用可把两种架构产物一起打进包内、
+    运行时选择（注意旧版 manifest 页面「all 仅限无架构二进制」的表述已过时）。
+    `build/gopeed-all` 的 `app/bin` 同时含 `gopeed-x86`（amd64）与 `gopeed-arm`（arm64），
+    `cmd/main` 按 `uname -m` 选择（`x86_64/amd64 → gopeed-x86`，`aarch64/arm64 → gopeed-arm`），
+    日志记录 `arch=<uname -m> bin=<选中文件>`；架构不受支持或包内缺对应主程序时
+    把明确原因写入 `TRIM_TEMP_LOGFILE` 并退出。单架构包仍用 `app/bin/gopeed`，逻辑兼容。
+    代价是包体从 ~56 MB 增至 ~106 MB（fnpack 签名后），官方也建议包大时可拆成两个包；
+    上架选择单包 `all` 时只需上传一个文件。
 
 ## 升级流程
 
 1. 替换 `../dist` 下的新版本二进制（改 `build.py` 的 `VERSION`），改 `src/manifest` 的
    `version`/`changelog`（面向用户、简洁）
-2. `python build.py`
-3. `fnpack build --directory build/gopeed-<arch>`（用已导入的正式证书签名）
+2. `python build.py`（上架用 `--only all`）
+3. `fnpack build --directory build/gopeed-all`（用已导入的正式证书签名）
 4. 真机测试：应用中心「手动安装」上传 `.fpk`
    （`appcenter-cli install-fpk` 不支持覆盖升级；带卸载向导的应用 CLI 卸载会提示走 Web UI）
 5. 上架：开发者中心 console 创建应用 → 上传签名 fpk → 等待解析 → 提交审核 → 审核通过后发布上线
@@ -139,14 +152,32 @@ FN="/d/fnOS开发文档2026-12-14/tools/fnpack-1.3.4-windows-amd64.exe"
 | 项 | 值 |
 |---|---|
 | 验证系统 | fnOS 1.2.1202（x86_64，192.0.2.10） |
-| 应用包版本 | 2.0.0-3（2.0.0-2 为首个正式证书版；2.0.0-1 为自签名旧版） |
+| 应用包版本 | 2.0.0-4（`platform=all` 双架构合一；2.0.0-3 为 x86/arm 分包） |
 | 签名 | 正式开发者证书 `dev_c9b8a7df2b`（fnOS App Center CA），fnpack 1.3.4 签名 |
 | `os_min_version` | 1.1.3100（与同类原生包一致，未在更低版本验证） |
 | fnpack | 1.3.4（Windows 版本地打包） |
 | appcenter-cli | 1.0.3 |
 | Gopeed | 2.0.0（`cmd/web`，内嵌 Flutter Web UI） |
 
-### 2.0.0-3 在 1.2.1202 上的实测（最终提交版）
+### 2.0.0-4 在 1.2.1202 上的实测（最终提交版，all 单包）
+
+- 包：`gopeed-2.0.0-4-all.fpk`，111,512,012 B，sha256
+  `a9ce4b83dd69774f6d755d18fbdf987276e653beffb7cb3a90bc09f4db9e6cc2`，`platform=all`，
+  正式证书签名（`META-INF/checksums.json` 19 项与包内文件一致（含 app.tgz））。
+- 包内 `app/bin/gopeed-x86`（ELF x86-64，sha256 `8a941d53…aa9e`）与 `app/bin/gopeed-arm`
+  （ELF AArch64，sha256 `1d070263…faca`）与 `build/gopeed-all` 逐文件一致；后者与 2.0.0-3 的
+  ARM64 包主程序为同一份上游 arm64 二进制。
+- 真机（x86_64）由 2.0.0-3 **保留数据就地升级**最终签名包成功（应用中心 → 手动安装 → 上传本地 fpk）：
+  版本显示 `2.0.0-4`，`manifest` 解析为 `platform=all`；日志
+  `starting: arch=x86_64 bin=gopeed-x86 ... run_user=gopeed`，进程为
+  `/vol1/@appcenter/gopeed/bin/gopeed-x86`（用户 `gopeed`）；HTTP 与 HTTPS（同一 38099）均 200；
+  `gopeed.conf`（账号/密码/下载目录）与 `storage` 任务库保留，启动后 `sync config rc=0`。
+- 架构选择逻辑用伪造 `uname -m` 本地验证：`x86_64 → gopeed-x86`、`aarch64 → gopeed-arm`、
+  其他架构 → 报「当前设备架构不受支持」；单架构包（只有 `gopeed`）回退到 `gopeed`。
+- 说明：`appcenter-cli install-fpk` 对已安装应用不会覆盖升级（提示 installed 但版本不变），
+  升级需走应用中心 Web UI 手动安装。
+
+### 2.0.0-3 在 1.2.1202 上的实测
 
 - 包：`gopeed-2.0.0-3-x86.fpk` sha256 `710e9ed6ffc3ff428f4784c5d5fb9c4dc3b411428cefc3474df1231728d97b76`；
   `gopeed-2.0.0-3-arm.fpk` sha256 `c7ea3afb4819a9c9dd670e2c483a8e742ec353cdac97acabdddb89da4a0ddb63`；
